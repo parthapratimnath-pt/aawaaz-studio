@@ -5,52 +5,75 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>आवाज़ स्टूडियो</title>
 <style>
+  :root{
+    --bg:#0a1a30; --card:#102542; --line:#1e3c63; --head:#8ec5ff;
+    --text:#f4f8ff; --muted:#9fb3cc; --btn:#60a5fa; --btn-text:#08182c;
+    --input:#0d2038; --ok:#22c55e; --warn:#ffb4a2; --chip:#16304f;
+  }
+  html[data-theme="light"]{
+    --bg:#eef4fb; --card:#ffffff; --line:#cddcee; --head:#1d5fb8;
+    --text:#0e1c2e; --muted:#5b6f88; --btn:#3b82f6; --btn-text:#ffffff;
+    --input:#f6f9fd; --ok:#15803d; --warn:#b91c1c; --chip:#e6eefa;
+  }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{margin:0;padding:12px 12px 44px;background:#0e1014;color:#eef1f5;
+  body{margin:0;padding:12px 12px 44px;background:var(--bg);color:var(--text);
        font-family:system-ui,-apple-system,"Noto Sans Devanagari",sans-serif;font-size:17px}
-  h1{font-size:24px;margin:4px 0 2px;text-align:center;letter-spacing:.3px}
-  .sub{text-align:center;color:#8b94a3;font-size:14px;margin-bottom:14px}
-  .card{background:#161a21;border:2px solid #232a35;border-radius:16px;padding:12px;margin-bottom:12px}
-  .card h2{font-size:16px;margin:0 0 10px;color:#a9b3c1;font-weight:600}
+  h1{font-size:24px;margin:2px 0 2px;text-align:center;letter-spacing:.3px;color:var(--head)}
+  .sub{text-align:center;color:var(--muted);font-size:14px;margin-bottom:12px}
+  .topbar{display:flex;gap:8px;justify-content:center;margin-bottom:12px;flex-wrap:wrap}
+  .card{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px;margin-bottom:12px}
+  .card h2{font-size:16px;margin:0 0 10px;color:var(--head);font-weight:600}
   .chips{display:flex;flex-wrap:wrap;gap:8px}
-  .chip{padding:12px 14px;border-radius:12px;border:2px solid #2c3441;background:#1b212b;
-        color:#eef1f5;font-size:16px;font-family:inherit}
-  .chip.on{border-color:#4ade80;background:#12301f}
-  #vlist{max-height:290px;overflow-y:auto;-webkit-overflow-scrolling:touch}
-  .vrow{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #202733}
+  .chip{padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:var(--chip);
+        color:var(--text);font-size:16px;font-family:inherit}
+  .chip.on{border-color:var(--btn);background:var(--btn);color:var(--btn-text);font-weight:600}
+  .small{padding:9px 12px;font-size:15px}
+  #vlist{max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .vrow{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line)}
   .vrow:last-child{border-bottom:0}
   .vname{flex:1;min-width:0}
   .vname b{font-size:17px;font-weight:600}
-  .vname span{display:block;color:#8b94a3;font-size:13px;margin-top:1px}
-  .badge{display:inline-block;background:#1d3a5c;color:#9ecbff;font-size:12px;
+  .vname span{display:block;color:var(--muted);font-size:13px;margin-top:1px}
+  .badge{display:inline-block;background:var(--chip);color:var(--head);font-size:12px;
          padding:2px 7px;border-radius:8px;margin-right:6px}
-  .play{flex:0 0 auto;width:64px;height:44px;border-radius:12px;border:2px solid #2c3441;
-        background:#1b212b;color:#eef1f5;font-size:15px;font-family:inherit}
-  .play.on{border-color:#4ade80;color:#4ade80}
+  .play{flex:0 0 auto;min-width:70px;height:44px;border-radius:12px;border:2px solid var(--line);
+        background:var(--chip);color:var(--text);font-size:15px;font-family:inherit;padding:0 10px}
+  .play.on{border-color:var(--btn);color:var(--head)}
   textarea{width:100%;min-height:150px;font-size:17px;line-height:1.55;padding:12px;
-           border-radius:12px;border:2px solid #2c3441;background:#12161d;color:#eef1f5;
+           border-radius:12px;border:2px solid var(--line);background:var(--input);color:var(--text);
            font-family:inherit}
   .speed{display:flex;align-items:center;gap:12px}
-  input[type=range]{flex:1;height:34px}
-  .sval{min-width:66px;text-align:center;font-weight:700;font-size:18px;color:#9ecbff}
+  input[type=range]{flex:1;height:34px;accent-color:var(--btn)}
+  .sval{min-width:66px;text-align:center;font-weight:700;font-size:18px;color:var(--head)}
   .go{width:100%;padding:22px;font-size:23px;font-weight:700;border:0;border-radius:16px;
-      background:#2563eb;color:#fff;font-family:inherit}
-  .go[disabled]{background:#333b48;color:#8b94a3}
-  #status{margin-top:12px;font-size:17px;line-height:1.5;min-height:26px;color:#cfd6e0}
+      background:var(--btn);color:var(--btn-text);font-family:inherit}
+  .go[disabled]{opacity:.55}
+  #status{margin-top:12px;font-size:17px;line-height:1.5;min-height:26px}
+  #status.warn{color:var(--warn)}
   #result{display:none;margin-top:14px}
   audio{width:100%;margin-bottom:10px}
   #dl{display:block;padding:20px;font-size:21px;font-weight:700;text-align:center;
-      background:#15803d;color:#fff;border-radius:16px;text-decoration:none}
-  .note{color:#8b94a3;font-size:13px;margin-top:8px;text-align:center;line-height:1.45}
-  .warn{color:#ffb4a2}
+      background:var(--ok);color:#fff;border-radius:16px;text-decoration:none}
+  .note{color:var(--muted);font-size:13px;margin-top:8px;text-align:center;line-height:1.45}
 </style>
 </head>
 <body>
-<h1>आवाज़ स्टूडियो</h1>
-<div class="sub">अपनी आवाज़ चुनो, स्क्रिप्ट डालो, आवाज़ बनाओ</div>
+<h1 id="title">आवाज़ स्टूडियो</h1>
+<div class="sub" id="subtitle">अपनी आवाज़ चुनो, स्क्रिप्ट डालो, आवाज़ बनाओ</div>
+
+<div class="topbar">
+  <div class="chips" id="uiLang">
+    <button class="chip small on" data-ui="hi">हिंदी</button>
+    <button class="chip small" data-ui="en">English</button>
+  </div>
+  <div class="chips" id="theme">
+    <button class="chip small on" data-theme="dim" id="thDim">अंधेरा</button>
+    <button class="chip small" data-theme="light" id="thLight">रोशनी</button>
+  </div>
+</div>
 
 <div class="card">
-  <h2>भाषा</h2>
+  <h2 id="hLang">भाषा</h2>
   <div class="chips" id="langs">
     <button class="chip on" data-lang="hi">हिंदी</button>
     <button class="chip" data-lang="as">অসমীয়া</button>
@@ -58,18 +81,18 @@
 </div>
 
 <div class="card">
-  <h2>आवाज़</h2>
+  <h2 id="hVoice">आवाज़</h2>
   <div id="vlist"></div>
-  <div class="note">हर बार सुनने पर एक आवाज़ खर्च होती है। एक बार सुनी आवाज़ दोबारा मुफ़्त सुन सकते हो।</div>
+  <div class="note" id="nVoice">हर बार सुनने पर एक आवाज़ खर्च होती है। एक बार सुनी आवाज़ दोबारा मुफ़्त सुन सकते हो।</div>
 </div>
 
 <div class="card">
-  <h2>अंदाज़</h2>
+  <h2 id="hTone">अंदाज़</h2>
   <div class="chips" id="tones"></div>
 </div>
 
 <div class="card">
-  <h2>रफ़्तार</h2>
+  <h2 id="hSpeed">रफ़्तार</h2>
   <div class="speed">
     <input type="range" id="speed" min="0.80" max="1.20" step="0.05" value="1.00">
     <div class="sval" id="sval">1.00</div>
@@ -77,7 +100,7 @@
 </div>
 
 <div class="card">
-  <h2>स्क्रिप्ट</h2>
+  <h2 id="hScript">स्क्रिप्ट</h2>
   <textarea id="t" placeholder="यहाँ स्क्रिप्ट चिपकाओ — जितनी लंबी हो, चलेगी"></textarea>
 </div>
 
@@ -93,129 +116,190 @@
 
 <script>
 var token = new URLSearchParams(location.search).get('k') || '';
-var state = { voice: 'Puck', tone: 'saral', lang: 'hi', speed: 1.0 };
-var playing = null;
+var state = { voice:'Puck', tone:'saral', lang:'hi', speed:1.0, ui:'hi' };
+var playing = null, VOICES = [], TONES = [], LIMIT = 10, USED = 0;
 
+var S = {
+  hi: { title:'आवाज़ स्टूडियो', subtitle:'अपनी आवाज़ चुनो, स्क्रिप्ट डालो, आवाज़ बनाओ',
+        hLang:'भाषा', hVoice:'आवाज़', hTone:'अंदाज़', hSpeed:'रफ़्तार', hScript:'स्क्रिप्ट',
+        listen:'सुनो', listenWait:'…', make:'आवाज़ बनाओ', download:'डाउनलोड करो',
+        ph:'यहाँ स्क्रिप्ट चिपकाओ — जितनी लंबी हो, चलेगी',
+        nVoice:'हर बार सुनने पर एक आवाज़ खर्च होती है। एक बार सुनी आवाज़ दोबारा मुफ़्त सुन सकते हो।',
+        dim:'अंधेरा', light:'रोशनी',
+        tone:{saral:'सामान्य',daravna:'डरावना',gambhir:'गंभीर',utsahi:'उत्साही',shant:'शांत'},
+        working:'आवाज़ बन रही है… बंद मत करो।', part:'बन रही है… {d} में से {c} हिस्सा।',
+        done:'बन गई।', failed:'नहीं बनी: ', noText:'पहले स्क्रिप्ट चिपकाओ।',
+        quota:'आज बची आवाज़ें: {l} में से {n}', previewFail:'सुनाया नहीं जा सका: ',
+        partial:'सिर्फ़ {d} में से {c} हिस्से बने: ' },
+  en: { title:'Aawaaz Studio', subtitle:'Pick a voice, paste the script, make the audio',
+        hLang:'Language', hVoice:'Voice', hTone:'Tone', hSpeed:'Speed', hScript:'Script',
+        listen:'Listen', listenWait:'…', make:'Make audio', download:'Download',
+        ph:'Paste the script here — any length works',
+        nVoice:'Each listen spends one of your daily voices. A voice you have heard once replays free.',
+        dim:'Dim', light:'Light',
+        tone:{saral:'Normal',daravna:'Spooky',gambhir:'Serious',utsahi:'Energetic',shant:'Calm'},
+        working:'Making the audio… do not close this.', part:'Working… part {d} of {c}.',
+        done:'Done.', failed:'Failed: ', noText:'Paste the script first.',
+        quota:'Voices left today: {n} of {l}', previewFail:'Could not play: ',
+        partial:'Only {d} of {c} parts were made: ' }
+};
+function t(k){ return S[state.ui][k]; }
+function fill(k, map){ var s=t(k); for (var key in map) s = s.replace('{'+key+'}', map[key]); return s; }
 function el(id){ return document.getElementById(id); }
 function setStatus(s, warn){ var e=el('status'); e.textContent=s; e.className = warn ? 'warn' : ''; }
 
-// language
+function applyUi(){
+  el('title').textContent = t('title');
+  el('subtitle').textContent = t('subtitle');
+  el('hLang').textContent = t('hLang');
+  el('hVoice').textContent = t('hVoice');
+  el('hTone').textContent = t('hTone');
+  el('hSpeed').textContent = t('hSpeed');
+  el('hScript').textContent = t('hScript');
+  el('nVoice').textContent = t('nVoice');
+  el('go').textContent = t('make');
+  el('dl').textContent = t('download');
+  el('t').placeholder = t('ph');
+  el('thDim').textContent = t('dim');
+  el('thLight').textContent = t('light');
+  document.documentElement.lang = state.ui;
+  paintTones(); paintVoices(); refreshQuota();
+}
+
+function applyTheme(){
+  document.documentElement.setAttribute('data-theme', state.theme);
+  document.querySelectorAll('#theme .chip').forEach(function(b){
+    b.classList.toggle('on', b.dataset.theme === state.theme);
+  });
+  try { localStorage.setItem('aawaaz-theme', state.theme); } catch(e){}
+}
+function setUiLang(l){
+  state.ui = l;
+  document.querySelectorAll('#uiLang .chip').forEach(function(b){
+    b.classList.toggle('on', b.dataset.ui === l);
+  });
+  try { localStorage.setItem('aawaaz-ui', l); } catch(e){}
+  applyUi();
+}
+
+document.querySelectorAll('#uiLang .chip').forEach(function(b){ b.onclick = function(){ setUiLang(b.dataset.ui); }; });
+document.querySelectorAll('#theme .chip').forEach(function(b){ b.onclick = function(){ state.theme = b.dataset.theme; applyTheme(); }; });
 document.querySelectorAll('#langs .chip').forEach(function(b){
   b.onclick = function(){
-    document.querySelectorAll('#langs .chip').forEach(function(x){x.classList.remove('on');});
+    document.querySelectorAll('#langs .chip').forEach(function(x){ x.classList.remove('on'); });
     b.classList.add('on'); state.lang = b.dataset.lang;
     if (state.lang === 'as' && state.voice === 'Puck') { state.voice = 'Zephyr'; paintVoices(); }
   };
 });
-
-// speed
 el('speed').oninput = function(){ state.speed = parseFloat(this.value); el('sval').textContent = this.value; };
 
-// voices + tones
-var VOICES = [], TONES = [];
 function paintVoices(){
-  var box = el('vlist'); box.innerHTML = '';
+  var box = el('vlist'); if (!box) return; box.innerHTML = '';
   VOICES.forEach(function(v){
     var row = document.createElement('div'); row.className = 'vrow';
     var name = document.createElement('div'); name.className = 'vname';
     var badge = v.approved ? '<span class="badge">' + v.approved + '</span>' : '';
     name.innerHTML = badge + '<b>' + v.label + '</b>' + (v.hint ? '<span>' + v.hint + '</span>' : '');
-    var btn = document.createElement('button'); btn.className = 'play' + (state.voice===v.id?' on':'');
-    btn.textContent = 'सुनो';
-    btn.onclick = function(){
-      state.voice = v.id; paintVoices(); playSample(v.id, btn);
-    };
+    var btn = document.createElement('button');
+    btn.className = 'play' + (state.voice === v.id ? ' on' : '');
+    btn.textContent = t('listen');
+    btn.onclick = function(){ state.voice = v.id; paintVoices(); playSample(v.id, btn); };
     row.appendChild(name); row.appendChild(btn); box.appendChild(row);
   });
 }
 function paintTones(){
-  var box = el('tones'); box.innerHTML = '';
-  TONES.forEach(function(t){
+  var box = el('tones'); if (!box) return; box.innerHTML = '';
+  var labels = S[state.ui].tone;
+  TONES.forEach(function(x){
     var b = document.createElement('button');
-    b.className = 'chip' + (state.tone===t.id?' on':''); b.textContent = t.label;
-    b.onclick = function(){ state.tone = t.id; paintTones(); };
+    b.className = 'chip' + (state.tone === x.id ? ' on' : '');
+    b.textContent = labels[x.id] || x.label;
+    b.onclick = function(){ state.tone = x.id; paintTones(); };
     box.appendChild(b);
   });
 }
 
 function playSample(voice, btn){
-  var old = btn.textContent; btn.textContent = '…'; btn.disabled = true;
+  var old = btn.textContent; btn.textContent = t('listenWait'); btn.disabled = true;
   fetch('api/sample', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({voice:voice, tone:state.tone, lang:state.lang, speed:state.speed, token:token})})
   .then(function(r){
-    if(!r.ok) return r.json().then(function(j){ throw new Error(j.message||('गड़बड़ '+r.status)); });
+    if(!r.ok) return r.json().then(function(j){ throw new Error(pick(j)); });
     return r.blob();
   }).then(function(b){
     btn.textContent = old; btn.disabled = false;
-    if (playing) { playing.pause(); }
-    playing = new Audio(URL.createObjectURL(b));
-    playing.play();
+    if (playing) playing.pause();
+    playing = new Audio(URL.createObjectURL(b)); playing.play();
     refreshQuota();
   }).catch(function(e){
     btn.textContent = old; btn.disabled = false;
-    setStatus('सुनाया नहीं जा सका: ' + e.message, true);
+    setStatus(t('previewFail') + e.message, true);
   });
 }
+function pick(j){ return (state.ui === 'en' && j.message_en) ? j.message_en : (j.message || ''); }
 
 function refreshQuota(){
-  fetch('api/voices').then(function(r){return r.json();}).then(function(d){
-    var left = Math.max(0, d.limit - d.used);
-    el('quota').textContent = 'आज बची आवाज़ें: ' + left + ' में से ' + d.limit;
+  fetch('api/voices').then(function(r){ return r.json(); }).then(function(d){
+    USED = d.used; LIMIT = d.limit;
+    el('quota').textContent = fill('quota', {n: Math.max(0, LIMIT - USED), l: LIMIT});
     if (!VOICES.length){ VOICES = d.voices; TONES = d.tones; paintVoices(); paintTones(); }
   }).catch(function(){});
 }
-refreshQuota();
 
-// generate
 el('go').onclick = function(){
-  var text = el('t').value.trim();
-  var go = el('go'), result = el('result');
+  var text = el('t').value.trim(), go = el('go'), result = el('result');
   result.style.display = 'none';
-  if(!text){ setStatus('पहले स्क्रिप्ट चिपकाओ।', true); return; }
+  if (!text) { setStatus(t('noText'), true); return; }
   go.disabled = true;
   var t0 = Date.now();
   var tick = setInterval(function(){
-    setStatus('आवाज़ बन रही है… ' + Math.round((Date.now()-t0)/1000) + ' सेकंड। बंद मत करो।');
+    setStatus(t('working') + ' ' + Math.round((Date.now()-t0)/1000));
   }, 1000);
-  setStatus('आवाज़ बन रही है… बंद मत करो।');
+  setStatus(t('working'));
 
   fetch('api/generate', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({text:text, voice:state.voice, tone:state.tone, lang:state.lang,
                           speed:state.speed, token:token})})
   .then(function(r){
-    if(!r.ok) return r.json().then(function(j){ throw new Error(j.message||('गड़बड़ '+r.status)); });
+    if(!r.ok) return r.json().then(function(j){ throw new Error(pick(j)); });
     return r.json();
   }).then(function(j){
-    var job = j.job, total = j.chunks;
+    var job = j.job;
     var poll = setInterval(function(){
       fetch('api/job/' + job).then(function(r){ return r.json(); }).then(function(st){
-        if (st.done) setStatus('बन रही है… ' + st.done + ' में से ' + st.chunks + ' हिस्सा। बंद मत करो।');
+        if (st.done) setStatus(fill('part', {d: st.done, c: st.chunks}));
         if (st.running) return;
         clearInterval(poll); clearInterval(tick);
-        if (!st.ready) {
-          go.disabled = false;
-          setStatus('नहीं बनी: ' + (st.error || 'वजह पता नहीं'), true);
-          refreshQuota(); return;
-        }
+        if (!st.ready) { go.disabled = false; setStatus(t('failed') + (st.error || ''), true); refreshQuota(); return; }
         fetch('api/job/' + job + '/audio').then(function(r){ return r.blob(); }).then(function(b){
           go.disabled = false;
           var url = URL.createObjectURL(b);
           el('au').src = url; el('dl').href = url;
           var mins = st.seconds ? (Math.round(st.seconds/6)/10) : 0;
-          el('meta').textContent = (mins ? mins + ' मिनट · ' : '') +
+          el('meta').textContent = (mins ? mins + (state.ui==='en' ? ' min · ' : ' मिनट · ') : '') +
             (Math.round(b.size/1048576*10)/10) + ' MB';
           result.style.display = 'block';
-          setStatus(st.done < st.chunks ? ('सिर्फ़ ' + st.done + ' में से ' + st.chunks + ' हिस्से बने: ' + (st.error||'')) : 'बन गई।',
-                    st.done < st.chunks);
+          var partial = st.done < st.chunks;
+          setStatus(partial ? (fill('partial', {d: st.done, c: st.chunks}) + (st.error||'')) : t('done'), partial);
           refreshQuota();
         });
       }).catch(function(){});
     }, 2500);
   }).catch(function(e){
     clearInterval(tick); go.disabled = false;
-    setStatus('नहीं बनी: ' + e.message, true);
+    setStatus(t('failed') + e.message, true);
   });
 };
+
+// start: remembered choices, Hindi and dark by default
+try {
+  var savedUi = localStorage.getItem('aawaaz-ui');
+  var savedTheme = localStorage.getItem('aawaaz-theme');
+  state.ui = (savedUi === 'en') ? 'en' : 'hi';
+  state.theme = (savedTheme === 'light') ? 'light' : 'dim';
+} catch(e){ state.theme = 'dim'; }
+document.querySelectorAll('#uiLang .chip').forEach(function(b){ b.classList.toggle('on', b.dataset.ui === state.ui); });
+applyTheme(); applyUi();
 </script>
 </body>
 </html>
