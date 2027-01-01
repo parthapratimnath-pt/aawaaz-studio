@@ -1,14 +1,27 @@
-# आवाज़ बनाओ - narration web app
+# आवाज़ स्टूडियो (Aawaaz Studio)
 
-Small Flask app: a phone-sized page in Hindi/Assamese, a Python backend, and the
-Gemini API key kept in a server-side environment variable.
+Voice studio for narration: pick a voice, a tone and a speed, paste a script of any
+length, preview it, then download the MP3. Python backend, plain HTML/CSS/JS front end,
+Gemini API key kept server-side. Runs on Render's free plan.
 
 ```
-app.py            backend: chunking, API calls, retries, PCM -> MP3 (lameenc)
-static/index.html the whole front end, 4.6 KB, no English
-requirements.txt  flask, gunicorn, lameenc
-render.yaml       Render blueprint (free plan, python runtime)
+app.py             Flask backend: voices, tones, speed, samples, chunked generation,
+                   job queue, Assamese respelling, PCM -> MP3 (lameenc + ffmpeg atempo)
+static/index.html  the whole front end: Hindi/English switch, dim/light theme
+requirements.txt   flask, gunicorn, lameenc, imageio-ffmpeg
+render.yaml        Render blueprint (free plan, python runtime)
 ```
+
+## How it uses the API
+
+- One API request per chunk. A chunk is about 3 minutes of speech; longer scripts are
+  split, with a 21 second gap between requests to stay inside the free tier's 3 requests
+  per minute.
+- Samples are generated only when a Listen button is tapped, cached afterwards, and use
+  the cheaper `gemini-3.8-flash-lite-tts` model so they do not eat the day's quota.
+- Generation uses `gemini-3.8-flash-tts`. The free tier allows 10 requests per model per
+  day; when they are gone the app says so politely instead of failing.
+- Assamese scripts go through a respelling map (স/শ -> হ) in `app.py`, one place only.
 
 ## Local run
 
@@ -18,40 +31,8 @@ APP_TOKEN=test123 GEMINI_API_KEY=<key> python3 app.py      # real calls
 TTS_STUB=1 APP_TOKEN=test123 python3 app.py               # no calls, silent tones
 ```
 
-Open http://127.0.0.1:8000/?k=test123
+Open `http://127.0.0.1:8080/?k=test123`.
 
-## Deploy on Render (free plan, no card)
+## Environment (set on Render, never in the repo)
 
-1. Push this folder to a repo (GitHub/GitLab).
-2. Render -> New -> Blueprint -> pick the repo. It reads render.yaml.
-   Or: New -> Web Service -> pick the repo -> Runtime Python -> Plan Free ->
-   Build `pip install -r requirements.txt` ->
-   Start `gunicorn -w 1 -k gthread --threads 4 -t 300 -b 0.0.0.0:$PORT app:app`
-3. Environment: `APP_TOKEN` (any long random string), `GEMINI_API_KEY`, and
-   leave `MODEL` at `gemini-3.8-flash-tts`.
-4. Open `https://<name>.onrender.com/?k=<APP_TOKEN>`.
-
-The `-t 300` on gunicorn matters: its default is 30 seconds and would kill a
-multi-chunk generation.
-
-## Behaviour
-
-- Splits at paragraph and sentence boundaries, 5,000 characters per chunk
-  (about 6.7 minutes of Hindi).
-- One request per chunk, 21 seconds apart, to stay under the free tier's
-  3 requests per minute.
-- Retries on 429 and honours `retryDelay`.
-- Refuses more than 8 chunks (about 50 minutes) so one tap cannot eat the day.
-- Returns a mono 96 kbps MP3, about 0.72 MB per minute.
-
-## Free tier
-
-`gemini-3.8-flash-tts`: 3 requests/min, 10,000 tokens/min, 10 requests/day per
-project per model. The Lite model has its own separate 10/day.
-
-## Known trade-offs
-
-- Render free spins down after 15 minutes idle; the next open waits about a
-  minute. During a generation it stays awake.
-- The page is reachable by anyone with the URL and token; the token is the lock.
-- Nothing is stored server-side; the MP3 goes straight back as a download.
+`APP_TOKEN`, `GEMINI_API_KEY`, `MODEL`, `SAMPLE_MODEL`, `DAILY_LIMIT`, `PYTHON_VERSION`.
