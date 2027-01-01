@@ -72,7 +72,12 @@
   .foot{margin:12px 0 0;font-size:12px;color:var(--muted)}
 
   /* speed */
-  input[type=range]{width:100%;height:32px;accent-color:var(--accent2);margin:0}
+  input[type=range]{width:100%;height:32px;margin:0;background:transparent;-webkit-appearance:none;appearance:none}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;
+    border-radius:50%;background:var(--accent2);border:0}
+  input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}
+  input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:var(--accent2)}
   .ends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
 
   /* script */
@@ -267,7 +272,8 @@ function paintVoices(){
     var txt = document.createElement('div'); txt.className = 'txt';
     var tag = v.approved ? '<span class="tag">' + v.approved + '</span>' : '';
     var desc = (state.ui === 'en' && v.hint_en) ? v.hint_en : v.hint;
-    txt.innerHTML = tag + '<b>' + v.label + '</b>' + (desc ? '<small>' + desc + '</small>' : '');
+    var nm = (state.ui === 'en') ? v.id : v.label;
+    txt.innerHTML = tag + '<b>' + nm + '</b>' + (desc ? '<small>' + desc + '</small>' : '');
     var btn = document.createElement('button');
     btn.className = 'play';
     btn.setAttribute('aria-label', v.label);
