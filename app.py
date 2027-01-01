@@ -280,6 +280,19 @@ RESET_HOUR, RESET_MINUTE = 13, 30
 
 _usage = {"day": None, "n": 0, "blocked": False, "blocked_at": None}
 
+# Requests already spent on the current Gemini day before this process started
+# (a redeploy wipes the in-memory count). One small file, edited by hand.
+SEED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quota_seed.json")
+
+
+def seed_usage():
+    try:
+        with open(SEED_PATH, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return str(d.get("day", "")), int(d.get("used", 0))
+    except Exception:
+        return "", 0
+
 
 def quota_day(now=None):
     now = now or datetime.now(IST)
@@ -300,7 +313,9 @@ def quota_resets_at(now=None):
 def usage_state():
     day = quota_day()
     if _usage["day"] != day:
-        _usage.update(day=day, n=0, blocked=False, blocked_at=None)
+        seed_day, seed_used = seed_usage()
+        _usage.update(day=day, n=(seed_used if seed_day == day else 0),
+                      blocked=False, blocked_at=None)
     used = _usage["n"]
     left = max(0, DAILY_LIMIT - used)
     resets = quota_resets_at()
