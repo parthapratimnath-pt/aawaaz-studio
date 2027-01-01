@@ -22,7 +22,8 @@ import urllib.error
 import urllib.request
 import threading
 import uuid
-from datetime import date
+from array import array
+from datetime import date, datetime, timedelta, timezone
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
@@ -271,29 +272,137 @@ def split_text(text, max_chars=CHUNK_CHARS):
 
 
 # --------------------------------------------------------------- quota note
-_used = {"day": None, "n": 0}
+# The free tier gives 10 requests a day per model and resets at midnight
+# Pacific, which is 1:30 PM in India. Count the app's own successful requests
+# against that day, and remember when Google itself said the limit was reached.
+IST = timezone(timedelta(hours=5, minutes=30))
+RESET_HOUR, RESET_MINUTE = 13, 30
+
+_usage = {"day": None, "n": 0, "blocked": False, "blocked_at": None}
+
+
+def quota_day(now=None):
+    now = now or datetime.now(IST)
+    d = now.date()
+    if (now.hour, now.minute) < (RESET_HOUR, RESET_MINUTE):
+        d = d - timedelta(days=1)
+    return d.isoformat()
+
+
+def quota_resets_at(now=None):
+    now = now or datetime.now(IST)
+    d = now.date()
+    if (now.hour, now.minute) >= (RESET_HOUR, RESET_MINUTE):
+        d = d + timedelta(days=1)
+    return datetime(d.year, d.month, d.day, RESET_HOUR, RESET_MINUTE, tzinfo=IST)
+
+
+def usage_state():
+    day = quota_day()
+    if _usage["day"] != day:
+        _usage.update(day=day, n=0, blocked=False, blocked_at=None)
+    used = _usage["n"]
+    left = max(0, DAILY_LIMIT - used)
+    resets = quota_resets_at()
+    return {
+        "used": used,
+        "limit": DAILY_LIMIT,
+        "remaining": left,
+        "can_make": left,            # one short audio costs one request
+        "blocked": bool(_usage["blocked"]) or left <= 0,
+        "blocked_by_google": bool(_usage["blocked"]),
+        "day": day,
+        "model": MODEL,
+        "resets_at": resets.isoformat(),
+        "resets_in_minutes": max(0, int((resets - datetime.now(IST)).total_seconds() // 60)),
+    }
 
 
 def used_today():
-    if _used["day"] != date.today().isoformat():
-        _used["day"] = date.today().isoformat()
-        _used["n"] = 0
-    return _used["n"]
+    return usage_state()["used"]
 
 
 def bump(n=1):
-    used_today()
-    _used["n"] += n
+    usage_state()
+    _usage["n"] += n
+
+
+def mark_blocked():
+    usage_state()
+    _usage["blocked"] = True
+    _usage["blocked_at"] = time.time()
 
 
 # ------------------------------------------------------------------- the API
 def strip_wav(raw):
-    if len(raw) > 12 and raw[0:4] == b"RIFF" and raw[8:12] == b"WAVE":
-        i = raw.find(b"data", 12, 200)
-        if i >= 0:
-            return raw[i + 8:]
-        return raw[44:]
-    return raw
+    """Audio payload of a WAV response, and nothing else.
+
+    Gemini returns a RIFF file with a C2PA provenance chunk AFTER the audio
+    data chunk. Taking everything after the "data" header therefore appended
+    those 7 KB of metadata to the audio, and the decoder played them as a
+    rattle at the end of every file. Walk the chunks and take only "data".
+    """
+    if len(raw) < 12 or raw[0:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        return raw
+    pos = 12
+    while pos + 8 <= len(raw):
+        cid = raw[pos:pos + 4]
+        size = struct.unpack("<I", raw[pos + 4:pos + 8])[0]
+        body = raw[pos + 8:pos + 8 + size]
+        if cid == b"data":
+            return body
+        pos += 8 + size + (size & 1)
+    i = raw.find(b"data", 12, 200)
+    return raw[i + 8:] if i >= 0 else raw[44:]
+
+
+SAMPLE_RATE = 24000
+SILENCE_FLOOR = 0.004          # about -48 dBFS, below speech but above hiss
+TAIL_KEEP_MS = 120             # keep a little room after the last loud sample
+LEAD_KEEP_MS = 100             # and a little before the first one
+FADE_OUT_MS = 45               # so the file ends on a slope, never a click
+FADE_IN_MS = 15
+
+
+def trim_and_fade(pcm, fade_out_ms=FADE_OUT_MS, fade_in_ms=FADE_IN_MS):
+    """Cut leading and trailing silence (and any quiet artefact tail) and add
+    short fades, so a file starts and ends cleanly instead of with a click or
+    a tail of noise."""
+    if not pcm or len(pcm) < 4:
+        return pcm
+    n = len(pcm) // 2
+    samples = array("h")
+    samples.frombytes(pcm[:n * 2])
+    if len(samples) != n:          # pragma: no cover - defensive
+        return pcm
+    floor = int(SILENCE_FLOOR * 32767)
+
+    first = 0
+    for i in range(len(samples)):
+        if abs(samples[i]) > floor:
+            first = i
+            break
+    last = len(samples) - 1
+    for i in range(len(samples) - 1, -1, -1):
+        if abs(samples[i]) > floor:
+            last = i
+            break
+    if last <= first:              # the whole chunk is silence
+        return b""
+
+    start = max(0, first - int(SAMPLE_RATE * LEAD_KEEP_MS / 1000))
+    end = min(len(samples), last + 1 + int(SAMPLE_RATE * TAIL_KEEP_MS / 1000))
+    out = samples[start:end]
+
+    fade_out = min(len(out), int(SAMPLE_RATE * fade_out_ms / 1000))
+    for i in range(fade_out):
+        k = (fade_out - i) / fade_out
+        out[len(out) - fade_out + i] = int(out[len(out) - fade_out + i] * k)
+    fade_in = min(len(out), int(SAMPLE_RATE * fade_in_ms / 1000))
+    for i in range(fade_in):
+        out[i] = int(out[i] * (i / fade_in))
+
+    return out.tobytes()
 
 
 def stub_pcm(seconds=1.0):
@@ -337,6 +446,7 @@ def call_gemini(key, model, voice, text, style="", tries=4):
                 if attempt < tries:
                     time.sleep(min(wait, 65))
                     continue
+                mark_blocked()
                 return {"ok": False, "message": last, "quota": True}
             if e.code in (500, 503) and attempt < tries:
                 time.sleep(5 * attempt)
@@ -353,13 +463,16 @@ def call_gemini(key, model, voice, text, style="", tries=4):
         for part in parts:
             inline = part.get("inlineData") or part.get("inline_data")
             if inline and inline.get("data"):
-                return {"ok": True, "pcm": strip_wav(base64.b64decode(inline["data"]))}
+                pcm = strip_wav(base64.b64decode(inline["data"]))
+                return {"ok": True, "pcm": trim_and_fade(pcm)}
         return {"ok": False, "message": "आवाज़ नहीं आई"}
     return {"ok": False, "message": last}
 
 
 # ------------------------------------------------------------- audio output
 def pcm_to_mp3(pcm):
+    if len(pcm) % 2:
+        pcm = pcm[:len(pcm) - 1]
     enc = lameenc.Encoder()
     enc.set_bit_rate(96)
     enc.set_in_sample_rate(24000)
@@ -424,11 +537,13 @@ def healthz():
 
 @app.route("/api/voices")
 def voices():
+    state = usage_state()
     return jsonify(
         voices=voice_rows(),
         tones=[{"id": k, "label": lab} for k, lab, _ in TONES],
-        used=used_today(),
-        limit=DAILY_LIMIT,
+        used=state["used"],
+        limit=state["limit"],
+        usage=state,
     )
 
 
@@ -455,7 +570,9 @@ def run_job(job_id, key, text, voice, style, speed, chunks):
             pcms.append(res["pcm"])
             job["done"] = len(pcms)
         if pcms:
-            pcm = silence().join(pcms)
+            pcm = silence().join([c for c in pcms if c])
+            if pcm:
+                pcm = trim_and_fade(pcm)
             job["mp3"] = change_speed(pcm_to_mp3(pcm), speed)
             job["seconds"] = len(pcm) / 48000
     except Exception as e:  # never leave the page waiting forever

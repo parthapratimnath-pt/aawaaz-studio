@@ -41,6 +41,20 @@
          font-weight:700;margin:0 0 14px}
   .label .val{letter-spacing:0;text-transform:none;font-size:13px;font-weight:600;color:var(--accent)}
 
+  /* quota strip: always visible, never below the fold */
+  .qstrip{background:var(--card);border:1px solid var(--line);border-radius:14px;
+          padding:12px 14px;margin:0 0 12px}
+  .qstrip.full{border-color:var(--warn)}
+  .qtop{display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+        font-size:13px;font-weight:600}
+  .qtop .left{color:var(--text)}
+  .qtop .right{color:var(--accent);white-space:nowrap}
+  .qstrip.full .qtop .right{color:var(--warn)}
+  .qbar{height:4px;border-radius:2px;background:var(--line);margin:9px 0 8px;overflow:hidden}
+  .qbar i{display:block;height:100%;background:var(--accent2);border-radius:2px}
+  .qstrip.full .qbar i{background:var(--warn)}
+  .qnote{font-size:12px;color:var(--muted)}
+
   /* language + tone chips */
   .chips{display:flex;flex-wrap:wrap;gap:8px}
   .chip{border:1px solid var(--line);background:var(--inner);color:var(--text);font-family:inherit;
@@ -124,6 +138,12 @@
     </div>
   </header>
 
+  <div class="qstrip" id="qstrip">
+    <div class="qtop"><span class="left" id="qUsed">आज इस्तेमाल: 0/10</span><span class="right" id="qLeft">10 बाकी</span></div>
+    <div class="qbar"><i id="qfill" style="width:0%"></i></div>
+    <div class="qnote" id="qNote">10 ऑडियो बन सकते हैं</div>
+  </div>
+
   <section class="card">
     <div class="label"><span id="hLang">भाषा</span></div>
     <div class="chips" id="langs">
@@ -163,7 +183,6 @@
       <a id="dl" href="#" download="aawaaz.mp3">डाउनलोड करो</a>
     </div>
   </div>
-  <p id="quota"></p>
 </div>
 
 <div class="bar"><div class="inner"><button class="go" id="go">आवाज़ बनाओ</button></div></div>
@@ -187,7 +206,11 @@ var S = {
         done:'बन गई।', failed:'नहीं बनी: ', noText:'पहले स्क्रिप्ट चिपकाओ।',
         quota:'आज बची आवाज़ें: {l} में से {n}', previewFail:'सैंपल नहीं चला: ',
         partial:'सिर्फ़ {d} में से {c} हिस्से बने: ', sampleOn:'सैंपल पहले से है।',
-        voices:'{n} आवाज़ें', minute:'मिनट' },
+        voices:'{n} आवाज़ें', minute:'मिनट',
+        qUsed:'आज इस्तेमाल: {u}/{l}', qLeft:'{r} बाकी',
+        qCan:'{r} ऑडियो बन सकते हैं', qCanLong:'{r} ऑडियो बन सकते हैं, लंबी स्क्रिप्ट में एक से ज़्यादा लगती हैं',
+        qFull:'आज की {l} आवाज़ें पूरी हो गईं', qReset:'कल 1:30 बजे के बाद फिर मिलेंगी',
+        qWait:'कुछ देर बाद फिर मिलेंगी' },
   en: { title:'Aawaaz Studio', subtitle:'Pick a voice, paste the script, make the audio',
         hLang:'Language', hVoice:'Voice', hTone:'Tone', hSpeed:'Speed', hScript:'Script',
         hResult:'Your audio', slow:'Slower', fast:'Faster',
@@ -201,7 +224,11 @@ var S = {
         done:'Done.', failed:'Failed: ', noText:'Paste the script first.',
         quota:'Voices left today: {n} of {l}', previewFail:'Could not play: ',
         partial:'Only {d} of {c} parts were made: ', sampleOn:'The sample is already inside.',
-        voices:'{n} voices', minute:'min' }
+        voices:'{n} voices', minute:'min',
+        qUsed:'Used today: {u}/{l}', qLeft:'{r} left',
+        qCan:'{r} audios can still be made', qCanLong:'{r} audios left; a long script uses more than one',
+        qFull:'All {l} voices for today are used', qReset:'Back after 1:30 PM tomorrow',
+        qWait:'Back in a little while' }
 };
 function t(k){ return S[state.ui][k]; }
 function fill(k, map){ var s=t(k); for (var key in map) s = s.replace('{'+key+'}', map[key]); return s; }
@@ -306,10 +333,28 @@ function playSample(voice){
     .catch(function(){ setStatus(t('previewFail') + voice, true); });
 }
 
+function renderQuota(u){
+  if (!u) return;
+  var used = u.used || 0, limit = u.limit || LIMIT, left = Math.max(0, u.remaining || 0);
+  var full = u.blocked || left <= 0;
+  el('qstrip').className = 'qstrip' + (full ? ' full' : '');
+  el('qUsed').textContent = fill('qUsed', {u: used, l: limit});
+  el('qLeft').textContent = full ? t('qFull').replace('{l}', limit) : fill('qLeft', {r: left});
+  el('qfill').style.width = Math.min(100, Math.round(used / limit * 100)) + '%';
+  var note;
+  if (full) {
+    var mins = u.resets_in_minutes;
+    note = (mins != null && mins < 60) ? t('qWait') : t('qReset');
+  } else {
+    note = left > 1 ? fill('qCanLong', {r: left}) : fill('qCan', {r: left});
+  }
+  el('qNote').textContent = note;
+}
+
 function refreshQuota(){
   fetch('api/voices').then(function(r){ return r.json(); }).then(function(d){
     USED = d.used; LIMIT = d.limit;
-    el('quota').textContent = fill('quota', {n: Math.max(0, LIMIT - USED), l: LIMIT});
+    renderQuota(d.usage || {used: d.used, limit: d.limit, remaining: Math.max(0, d.limit - d.used)});
     if (!VOICES.length){ VOICES = d.voices; TONES = d.tones; paintVoices(); paintTones(); }
   }).catch(function(){});
 }
@@ -356,6 +401,7 @@ el('go').onclick = function(){
   }).catch(function(e){
     clearInterval(tick); go.disabled = false;
     setStatus(t('failed') + e.message, true);
+    refreshQuota();
   });
 };
 function pick(j){ return (state.ui === 'en' && j.message_en) ? j.message_en : (j.message || ''); }
