@@ -41,6 +41,74 @@ PRESETS = {
 app = Flask(__name__)
 
 
+
+# --------------------------------------------------------------- respelling
+# Assamese is written with স and শ, but the TTS voice reads স as "s" instead of
+# the "h" sound the words actually have. These are the corrections Partha
+# approved by ear for his Assamese narration. Applied to Assamese text only,
+# before the text is split and sent. Add new pairs here; order is handled for
+# you (longest whole word first).
+# শিয়ঁৰি -> হিয়ঁৰি. Only the first letter changes; the rest of the word is
+# left exactly as typed, so it works whether the য is written plain or with a
+# nukta. Must run before the general শ -> স rule below.
+ASSAMESE_RESPELL_FIRST = [
+    (re.compile("\u09b6(?=\u09bf[\u09af\u09df])"), "\u09b9"),
+]
+
+# every other শ becomes স
+ASSAMESE_RESPELL_LETTER = ("\u09b6", "\u09b8")  # শ -> স
+
+ASSAMESE_RESPELL_WORDS = [
+    ("সৰু", "হৰু"),
+    ("সকলো", "হকলো"),
+    ("সঁচাকৈ", "হঁচাকৈ"),
+    ("সঁচা", "হঁচা"),
+    ("সিহঁত", "হিহঁত"),
+    ("সাহস", "হাহস"),
+    ("সতেজ", "হতেজ"),
+    ("সলনি", "হলনি"),
+    ("সিপাৰৰ", "হিপাৰৰ"),
+    ("সিপাৰে", "হিপাৰে"),
+    ("সজুলি", "হজুলি"),
+    ("সৰি", "হৰি"),
+    ("সোমাই", "হোমাই"),
+    ("সেমেকা", "হেমেকা"),
+    ("সিজনৰ", "হিজনৰ"),
+    ("সাৰ", "হাৰ"),
+    ("সি", "হি"),
+]
+
+# Words from the list above that also appear with case endings (সিহঁতে, সিহঁতৰ,
+# সিহঁতক). Same correction, applied to the stem so the ending is not missed.
+ASSAMESE_RESPELL_STEMS = [
+    ("সিহঁত", "হিহঁত"),
+]
+
+_AS_LETTER = "\u0980-\u09ff"
+_AS_WORD_RE = {}
+
+
+def _as_word_pattern(word):
+    if word not in _AS_WORD_RE:
+        _AS_WORD_RE[word] = re.compile(
+            "(?<![" + _AS_LETTER + "])" + re.escape(word) + "(?![" + _AS_LETTER + "])")
+    return _AS_WORD_RE[word]
+
+
+def respell_assamese(text):
+    """Fix the স/শ letters the voice reads wrongly. Assamese mode only."""
+    if not text:
+        return text
+    for pattern, new in ASSAMESE_RESPELL_FIRST:
+        text = pattern.sub(new, text)
+    text = text.replace(ASSAMESE_RESPELL_LETTER[0], ASSAMESE_RESPELL_LETTER[1])
+    for old, new in ASSAMESE_RESPELL_STEMS:
+        text = text.replace(old, new)
+    for old, new in sorted(ASSAMESE_RESPELL_WORDS, key=lambda p: len(p[0]), reverse=True):
+        text = _as_word_pattern(old).sub(new, text)
+    return text
+
+
 # ---------------------------------------------------------------- text splitting
 def split_text(text, max_chars=CHUNK_CHARS):
     text = (text or "").replace("\r\n", "\n").strip()
@@ -180,12 +248,16 @@ def generate():
     if APP_TOKEN and data.get("token", "") != APP_TOKEN:
         return jsonify(ok=False, message="अनुमति नहीं"), 403
     text = (data.get("text") or "").strip()
-    preset = PRESETS.get(data.get("preset") or "hindi", PRESETS["hindi"])
+    preset_key = data.get("preset") or "hindi"
+    preset = PRESETS.get(preset_key, PRESETS["hindi"])
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key and not STUB:
         return jsonify(ok=False, message="कुंजी सेट नहीं है"), 500
     if not text:
         return jsonify(ok=False, message="पहले स्क्रिप्ट चिपकाओ"), 400
+
+    if preset_key == "assamese":
+        text = respell_assamese(text)
 
     chunks = split_text(text)
     if not chunks:
