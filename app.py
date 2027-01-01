@@ -1,11 +1,11 @@
 """
-आवाज़ बनाओ - a small narration app on Partha's own Gemini API key.
+आवाज़ स्टूडियो - narration studio on Partha's own Gemini API key.
 
-Front end: one static page, no English, big buttons.
-Back end: this file. The API key lives in the environment, never in the page.
+Front end: index.html (Devanagari only, phone sized).
+Back end: this file. The key stays in the environment, never in the page.
 
 Run locally:      GEMINI_API_KEY=... APP_TOKEN=test python app.py
-Run on Render:    gunicorn -w 1 -k gthread --threads 4 -t 300 app:app
+Run on Render:    gunicorn -w 1 -k gthread --threads 4 -t 900 app:app
 Stub (no quota):  TTS_STUB=1 python app.py
 """
 
@@ -15,49 +15,139 @@ import math
 import os
 import re
 import struct
+import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
+import threading
+import uuid
+from datetime import date
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import lameenc
 
+try:
+    import imageio_ffmpeg
+except Exception:  # pragma: no cover
+    imageio_ffmpeg = None
+
 APP_TOKEN = os.environ.get("APP_TOKEN", "")
 API_HOST = "https://generativelanguage.googleapis.com"
 API_VERSION = "v1beta"
-DEFAULT_MODEL = os.environ.get("MODEL", "gemini-3.8-flash-tts")
+MODEL = os.environ.get("MODEL", "gemini-3.8-flash-tts")
+SAMPLE_MODEL = os.environ.get("SAMPLE_MODEL", "gemini-3.8-flash-lite-tts")
 STUB = os.environ.get("TTS_STUB", "") == "1"
-MAX_CHUNKS = int(os.environ.get("MAX_CHUNKS", "8"))
 CHUNK_CHARS = int(os.environ.get("CHUNK_CHARS", "5000"))
 GAP_SECONDS = float(os.environ.get("GAP_SECONDS", "21"))
-
-PRESETS = {
-    "hindi": {"voice": "Puck", "label": "हिंदी डरावनी कहानी"},
-    "assamese": {"voice": "Zephyr", "label": "অসমীয়া ভয়ৰ কাহিনী"},
-    "astrology": {"voice": "Algenib", "label": "राशिफल"},
-}
+DAILY_LIMIT = int(os.environ.get("DAILY_LIMIT", "10"))
 
 app = Flask(__name__)
 
 
+# ------------------------------------------------------------------- voices
+# The 30 studio voices AI Studio lists. Names are transliterated so nothing on
+# the page is in English; the real id is what goes to the API.
+STUDIO_VOICES = [
+    ("Zephyr", "ज़ेफिर"),
+    ("Puck", "पक"),
+    ("Charon", "कैरन"),
+    ("Kore", "कोरे"),
+    ("Fenrir", "फेनरिर"),
+    ("Leda", "लेडा"),
+    ("Orus", "ओरस"),
+    ("Aoede", "एओडी"),
+    ("Callirrhoe", "कैलिरो"),
+    ("Autonoe", "ऑटोनो"),
+    ("Enceladus", "एन्सेलाडस"),
+    ("Iapetus", "आइएपीटस"),
+    ("Umbriel", "अम्ब्रियल"),
+    ("Algieba", "अल्जीबा"),
+    ("Despina", "डेस्पिना"),
+    ("Erinome", "एरिनोम"),
+    ("Algenib", "अल्जेनिब"),
+    ("Rasalgethi", "रसलगेथी"),
+    ("Laomedeia", "लेओमेडिया"),
+    ("Achernar", "एकरनार"),
+    ("Alnilam", "अल्नीलम"),
+    ("Schedar", "शेडार"),
+    ("Gacrux", "गैक्रक्स"),
+    ("Pulcherrima", "पल्केरिमा"),
+    ("Achird", "अचीर्द"),
+    ("Zubenelgenubi", "ज़ुबेनेलजेनुबी"),
+    ("Vindemiatrix", "विन्डेमियाट्रिक्स"),
+    ("Sadachbia", "सदाचबिया"),
+    ("Sadaltager", "सदालटेगर"),
+    ("Sulafat", "सुलाफत"),
+]
+VOICE_LABEL = dict(STUDIO_VOICES)
+# The three he has already approved by ear, shown first.
+APPROVED = {"Zephyr": "অসমীয়া ভয়ৰ কাহিনী", "Puck": "हिंदी डरावनी कहानी",
+            "Algenib": "राशिफल"}
+
+GENDER_HI = {"male": "पुरुष", "female": "महिला", "neutral": "न्यूट्रल"}
+PITCH_HI = {"low": "नीची आवाज़", "medium": "मध्यम", "high": "ऊँची आवाज़"}
+
+_voices_cache = {"at": 0.0, "data": None}
+
+
+def voice_rows():
+    """Studio voices, enriched with gender/pitch from the API when it answers."""
+    if _voices_cache["data"] and time.time() - _voices_cache["at"] < 3600:
+        return _voices_cache["data"]
+    meta = {}
+    try:
+        req = urllib.request.Request(f"{API_HOST}/{API_VERSION}/voices?page_size=1000")
+        req.add_header("x-goog-api-key", os.environ.get("GEMINI_API_KEY", ""))
+        with urllib.request.urlopen(req, timeout=10) as r:
+            for v in json.loads(r.read().decode()).get("voices", []):
+                meta[(v.get("display_name") or "").lower()] = v
+    except Exception:
+        pass
+    rows = []
+    for vid, label in STUDIO_VOICES:
+        m = meta.get(vid.lower(), {})
+        bits = [GENDER_HI.get(m.get("gender"), ""), PITCH_HI.get(m.get("pitch"), "")]
+        rows.append({
+            "id": vid,
+            "label": label,
+            "hint": " · ".join([b for b in bits if b]),
+            "approved": APPROVED.get(vid, ""),
+        })
+    _voices_cache["data"] = rows
+    _voices_cache["at"] = time.time()
+    return rows
+
+
+# ------------------------------------------------------------------- tones
+TONES = [
+    ("saral", "सामान्य", ""),
+    ("daravna", "डरावना", "spooky, hushed, slow, frightened, close to the microphone"),
+    ("gambhir", "गंभीर", "serious, steady, authoritative news anchor"),
+    ("utsahi", "उत्साही", "energetic, lively, upbeat"),
+    ("shant", "शांत", "calm, gentle, warm"),
+]
+TONE_STYLE = {k: s for k, _, s in TONES}
+
+SAMPLE_TEXT = {
+    "hi": "यह कमरा नंबर सत्रह था, और बाहर बारिश हो रही थी।",
+    "as": "এই কোঠাটো নম্বৰ সোতৰ আছিল, আৰু বাহিৰত বৰষুণ দি আছিল।",
+}
+
 
 # --------------------------------------------------------------- respelling
-# Assamese is written with স and শ, but the TTS voice reads স as "s" instead of
-# the "h" sound the words actually have. These are the corrections Partha
-# approved by ear for his Assamese narration. Applied to Assamese text only,
-# before the text is split and sent. Add new pairs here; order is handled for
-# you (longest whole word first).
-# শিয়ঁৰি -> হিয়ঁৰি. Only the first letter changes; the rest of the word is
-# left exactly as typed, so it works whether the য is written plain or with a
-# nukta. Must run before the general শ -> স rule below.
+# Assamese is written with স and শ, but the voice reads স as "s" instead of the
+# "h" sound the words actually have. These are the corrections Partha approved
+# by ear for his Assamese narration. Applied to Assamese text only, before the
+# text is split and sent. Add new pairs here; order is handled for you
+# (longest whole word first).
 ASSAMESE_RESPELL_FIRST = [
+    # শিয়ঁৰি -> হিয়ঁৰি. Only the first letter changes, so it works whether the
+    # য is typed plain or with a nukta. Must run before শ -> স below.
     (re.compile("\u09b6(?=\u09bf[\u09af\u09df])"), "\u09b9"),
 ]
-
-# every other শ becomes স
-ASSAMESE_RESPELL_LETTER = ("\u09b6", "\u09b8")  # শ -> স
-
+ASSAMESE_RESPELL_LETTER = ("\u09b6", "\u09b8")  # every other শ -> স
 ASSAMESE_RESPELL_WORDS = [
     ("সৰু", "হৰু"),
     ("সকলো", "হকলো"),
@@ -77,12 +167,9 @@ ASSAMESE_RESPELL_WORDS = [
     ("সাৰ", "হাৰ"),
     ("সি", "হি"),
 ]
-
-# Words from the list above that also appear with case endings (সিহঁতে, সিহঁতৰ,
-# সিহঁতক). Same correction, applied to the stem so the ending is not missed.
-ASSAMESE_RESPELL_STEMS = [
-    ("সিহঁত", "হিহঁত"),
-]
+# Words above that also take case endings (সিহঁতে, সিহঁতৰ, সিহঁতক): same
+# correction applied to the stem so the ending is not missed.
+ASSAMESE_RESPELL_STEMS = [("সিহঁত", "হিহঁত")]
 
 _AS_LETTER = "\u0980-\u09ff"
 _AS_WORD_RE = {}
@@ -109,7 +196,7 @@ def respell_assamese(text):
     return text
 
 
-# ---------------------------------------------------------------- text splitting
+# ---------------------------------------------------------------- splitting
 def split_text(text, max_chars=CHUNK_CHARS):
     text = (text or "").replace("\r\n", "\n").strip()
     if not text:
@@ -151,9 +238,24 @@ def split_text(text, max_chars=CHUNK_CHARS):
     return [c for c in chunks if c.strip()]
 
 
-# ------------------------------------------------------------------- the API call
+# --------------------------------------------------------------- quota note
+_used = {"day": None, "n": 0}
+
+
+def used_today():
+    if _used["day"] != date.today().isoformat():
+        _used["day"] = date.today().isoformat()
+        _used["n"] = 0
+    return _used["n"]
+
+
+def bump(n=1):
+    used_today()
+    _used["n"] += n
+
+
+# ------------------------------------------------------------------- the API
 def strip_wav(raw):
-    """Return bare PCM: drop a RIFF header if the model sent a WAV."""
     if len(raw) > 12 and raw[0:4] == b"RIFF" and raw[8:12] == b"WAVE":
         i = raw.find(b"data", 12, 200)
         if i >= 0:
@@ -164,22 +266,27 @@ def strip_wav(raw):
 
 def stub_pcm(seconds=1.0):
     n = int(24000 * seconds)
-    return b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * 440 * i / 24000))) for i in range(n))
+    return b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * 440 * i / 24000)))
+                    for i in range(n))
 
 
-def call_gemini(key, model, voice, text, tries=4):
+def call_gemini(key, model, voice, text, style="", tries=4):
+    """One API request. Returns {ok, pcm} or {ok:False, message, retry_after}."""
     if STUB:
-        return {"ok": True, "pcm": stub_pcm(1.0), "usage": {}}
+        return {"ok": True, "pcm": stub_pcm(1.0)}
     url = f"{API_HOST}/{API_VERSION}/models/{model}:generateContent"
+    part = {"text": text}
+    if style:
+        part["speech_metadata"] = {"style": style}
     body = {
-        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        "contents": [{"role": "user", "parts": [part]}],
         "generationConfig": {
             "responseModalities": ["AUDIO"],
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
         },
     }
     payload = json.dumps(body).encode("utf-8")
-    last = ""
+    last = "नहीं बनी"
     for attempt in range(1, tries + 1):
         req = urllib.request.Request(url, data=payload, method="POST")
         req.add_header("Content-Type", "application/json")
@@ -190,7 +297,7 @@ def call_gemini(key, model, voice, text, tries=4):
         except urllib.error.HTTPError as e:
             raw = e.read().decode("utf-8", "replace")
             if e.code == 429:
-                last = "आज की सीमा पूरी हो गई"
+                last = "आज की दस आवाज़ें पूरी हो गईं"
                 wait = min(65, 20 * attempt)
                 m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', raw)
                 if m:
@@ -198,27 +305,28 @@ def call_gemini(key, model, voice, text, tries=4):
                 if attempt < tries:
                     time.sleep(min(wait, 65))
                     continue
-            else:
-                last = f"गड़बड़ {e.code}"
-            break
-        except Exception as e:  # network hiccup
-            last = f"जोड़ नहीं बना ({type(e).__name__})"
+                return {"ok": False, "message": last, "quota": True}
+            if e.code in (500, 503) and attempt < tries:
+                time.sleep(5 * attempt)
+                continue
+            return {"ok": False, "message": f"गड़बड़ {e.code}"}
+        except Exception as e:
+            last = f"जुड़ नहीं पाया ({type(e).__name__})"
             if attempt < tries:
                 time.sleep(5 * attempt)
                 continue
-            break
+            return {"ok": False, "message": last}
 
         parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
         for part in parts:
             inline = part.get("inlineData") or part.get("inline_data")
             if inline and inline.get("data"):
-                return {"ok": True, "pcm": strip_wav(base64.b64decode(inline["data"])),
-                        "usage": data.get("usageMetadata") or {}}
-        last = "आवाज़ नहीं आई"
-        break
-    return {"ok": False, "message": last or "नहीं बनी"}
+                return {"ok": True, "pcm": strip_wav(base64.b64decode(inline["data"]))}
+        return {"ok": False, "message": "आवाज़ नहीं आई"}
+    return {"ok": False, "message": last}
 
 
+# ------------------------------------------------------------- audio output
 def pcm_to_mp3(pcm):
     enc = lameenc.Encoder()
     enc.set_bit_rate(96)
@@ -228,11 +336,51 @@ def pcm_to_mp3(pcm):
     return bytes(enc.encode(pcm)) + bytes(enc.flush())
 
 
-# ------------------------------------------------------------------------ routes
+def silence(seconds=0.35):
+    return b"\x00\x00" * int(24000 * seconds)
+
+
+def change_speed(mp3_bytes, speed):
+    """speed > 1 is faster. Uses ffmpeg when it is available."""
+    try:
+        speed = float(speed)
+    except (TypeError, ValueError):
+        return mp3_bytes
+    if abs(speed - 1.0) < 0.02 or not imageio_ffmpeg:
+        return mp3_bytes
+    exe = imageio_ffmpeg.get_ffmpeg_exe()
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = os.path.join(d, "in.mp3"), os.path.join(d, "out.mp3")
+        open(src, "wb").write(mp3_bytes)
+        atempo = max(0.5, min(2.0, speed))
+        subprocess.run([exe, "-y", "-loglevel", "error", "-i", src,
+                        "-filter:a", f"atempo={atempo:.3f}", "-b:a", "96k", dst],
+                       check=False, timeout=120)
+        if os.path.exists(dst) and os.path.getsize(dst) > 0:
+            return open(dst, "rb").read()
+    return mp3_bytes
+
+
+def mp3_response(data, seconds=None, chunks=None, partial=False, message="", model=""):
+    resp = Response(data, mimetype="audio/mpeg")
+    resp.headers["Content-Disposition"] = 'attachment; filename="aawaaz.mp3"'
+    if seconds is not None:
+        resp.headers["X-Seconds"] = str(round(seconds, 1))
+    if chunks is not None:
+        resp.headers["X-Chunks"] = str(chunks)
+    resp.headers["X-Partial"] = "1" if partial else "0"
+    resp.headers["X-Model"] = model or MODEL
+    if message:
+        resp.headers["X-Message"] = message.encode("utf-8").hex()
+    resp.headers["Access-Control-Expose-Headers"] = (
+        "X-Seconds,X-Chunks,X-Partial,X-Model,X-Message")
+    return resp
+
+
+# ------------------------------------------------------------------- routes
 @app.route("/")
 def index():
-    token_ok = (not APP_TOKEN) or (request.args.get("k", "") == APP_TOKEN)
-    if not token_ok:
+    if APP_TOKEN and request.args.get("k", "") != APP_TOKEN:
         return Response("404", status=404, mimetype="text/plain")
     return send_from_directory(".", "index.html")
 
@@ -242,57 +390,148 @@ def healthz():
     return "ok"
 
 
+@app.route("/api/voices")
+def voices():
+    return jsonify(
+        voices=voice_rows(),
+        tones=[{"id": k, "label": lab} for k, lab, _ in TONES],
+        used=used_today(),
+        limit=DAILY_LIMIT,
+    )
+
+
+@app.route("/api/sample", methods=["POST"])
+def sample():
+    data = request.get_json(silent=True) or {}
+    if APP_TOKEN and data.get("token", "") != APP_TOKEN:
+        return jsonify(ok=False, message="अनुमति नहीं"), 403
+    voice = data.get("voice") or "Puck"
+    tone = data.get("tone") or "saral"
+    lang = "as" if data.get("lang") == "as" else "hi"
+    speed = data.get("speed") or 1.0
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key and not STUB:
+        return jsonify(ok=False, message="कुंजी सेट नहीं है"), 500
+
+    cache_key = f"{voice}|{tone}|{lang}|{speed}"
+    hit = _sample_cache.get(cache_key)
+    if hit:
+        return mp3_response(hit, seconds=len(hit) / 12000, chunks=1,
+                            model=SAMPLE_MODEL, message="सुनाया")
+
+    text = SAMPLE_TEXT[lang]
+    res = call_gemini(key, SAMPLE_MODEL, voice, text, TONE_STYLE.get(tone, ""))
+    if not res["ok"]:
+        return jsonify(ok=False, message=res["message"], quota=bool(res.get("quota"))), 502
+    bump(1)
+    mp3 = change_speed(pcm_to_mp3(res["pcm"]), speed)
+    _sample_cache[cache_key] = mp3
+    return mp3_response(mp3, seconds=len(res["pcm"]) / 48000, chunks=1,
+                        model=SAMPLE_MODEL, message="सुनाया")
+
+
+_sample_cache = {}
+
+
+_jobs = {}
+_jobs_lock = threading.Lock()
+
+
+def run_job(job_id, key, text, voice, style, speed, chunks):
+    """Runs in the background: one API request per chunk, then one MP3."""
+    job = _jobs[job_id]
+    pcms = []
+    try:
+        for i, chunk in enumerate(chunks):
+            if i:
+                time.sleep(GAP_SECONDS)
+            res = call_gemini(key, MODEL, voice, chunk, style)
+            if not res["ok"]:
+                job["error"] = res["message"]
+                job["quota"] = bool(res.get("quota"))
+                break
+            bump(1)
+            pcms.append(res["pcm"])
+            job["done"] = len(pcms)
+        if pcms:
+            pcm = silence().join(pcms)
+            job["mp3"] = change_speed(pcm_to_mp3(pcm), speed)
+            job["seconds"] = len(pcm) / 48000
+    except Exception as e:  # never leave the page waiting forever
+        job["error"] = f"गड़बड़ ({type(e).__name__})"
+    finally:
+        job["running"] = False
+
+
 @app.route("/api/generate", methods=["POST"])
 def generate():
     data = request.get_json(silent=True) or {}
     if APP_TOKEN and data.get("token", "") != APP_TOKEN:
         return jsonify(ok=False, message="अनुमति नहीं"), 403
+
     text = (data.get("text") or "").strip()
-    preset_key = data.get("preset") or "hindi"
-    preset = PRESETS.get(preset_key, PRESETS["hindi"])
+    voice = data.get("voice") or "Puck"
+    tone = data.get("tone") or "saral"
+    lang = "as" if data.get("lang") == "as" else "hi"
+    speed = data.get("speed") or 1.0
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key and not STUB:
         return jsonify(ok=False, message="कुंजी सेट नहीं है"), 500
     if not text:
         return jsonify(ok=False, message="पहले स्क्रिप्ट चिपकाओ"), 400
 
-    if preset_key == "assamese":
+    if lang == "as":
         text = respell_assamese(text)
 
     chunks = split_text(text)
     if not chunks:
         return jsonify(ok=False, message="पहले स्क्रिप्ट चिपकाओ"), 400
-    if len(chunks) > MAX_CHUNKS:
-        return jsonify(ok=False,
-                       message=f"बहुत लंबी है ({len(chunks)} हिस्से)। छोटी करके दो।"), 400
 
-    model = os.environ.get("MODEL", DEFAULT_MODEL)
-    started = time.time()
-    pcm_all, usage = [], {"prompt": 0, "audio": 0}
-    for i, chunk in enumerate(chunks):
-        if i:
-            time.sleep(GAP_SECONDS)
-        res = call_gemini(key, model, preset["voice"], chunk)
-        if not res["ok"]:
-            return jsonify(ok=False, message=res["message"],
-                           done=i, chunks=len(chunks)), 502
-        pcm_all.append(res["pcm"])
-        usage["prompt"] += int(res.get("usage", {}).get("promptTokenCount") or 0)
-        usage["audio"] += int(res.get("usage", {}).get("candidatesTokenCount") or 0)
+    left = DAILY_LIMIT - used_today()
+    if not STUB and len(chunks) > left:
+        return jsonify(
+            ok=False, quota=True,
+            message=(f"इस स्क्रिप्ट में {len(chunks)} हिस्से हैं, लेकिन आज "
+                     f"{max(0, left)} ही बचे हैं। थोड़ी छोटी करके दो, या कल "
+                     f"1:30 बजे के बाद डालो।"),
+        ), 429
 
-    pcm = b"".join(pcm_all)
-    mp3 = pcm_to_mp3(pcm)
-    seconds = round(len(pcm) / 48000, 1)
-    resp = Response(mp3, mimetype="audio/mpeg")
-    resp.headers["Content-Disposition"] = 'attachment; filename="narration.mp3"'
-    resp.headers["X-Seconds"] = str(seconds)
-    resp.headers["X-Chunks"] = str(len(chunks))
-    resp.headers["X-Model"] = model
-    resp.headers["X-Elapsed"] = str(round(time.time() - started, 1))
-    resp.headers["X-Audio-Tokens"] = str(usage["audio"])
-    resp.headers["Access-Control-Expose-Headers"] = (
-        "X-Seconds,X-Chunks,X-Model,X-Elapsed,X-Audio-Tokens")
-    return resp
+    job_id = uuid.uuid4().hex[:12]
+    with _jobs_lock:
+        _jobs[job_id] = {"running": True, "done": 0, "chunks": len(chunks),
+                         "error": None, "mp3": None, "seconds": 0.0,
+                         "started": time.time()}
+    threading.Thread(target=run_job, daemon=True,
+                     args=(job_id, key, text, voice, TONE_STYLE.get(tone, ""),
+                           speed, chunks)).start()
+    return jsonify(ok=True, job=job_id, chunks=len(chunks))
+
+
+@app.route("/api/job/<job_id>")
+def job_state(job_id):
+    job = _jobs.get(job_id)
+    if not job:
+        return jsonify(ok=False, message="काम नहीं मिला"), 404
+    return jsonify(ok=True, running=job["running"], done=job["done"],
+                   chunks=job["chunks"], error=job["error"],
+                   quota=job.get("quota", False),
+                   ready=job["mp3"] is not None,
+                   seconds=round(job["seconds"], 1),
+                   elapsed=round(time.time() - job["started"], 1))
+
+
+@app.route("/api/job/<job_id>/audio")
+def job_audio(job_id):
+    job = _jobs.get(job_id)
+    if not job or not job.get("mp3"):
+        return jsonify(ok=False, message="आवाज़ तैयार नहीं"), 404
+    partial = job["done"] < job["chunks"]
+    msg = ""
+    if partial:
+        msg = (f"सिर्फ़ {job['done']} में से {job['chunks']} हिस्से बने"
+               + (": " + job["error"] if job.get("error") else ""))
+    return mp3_response(job["mp3"], seconds=job["seconds"], chunks=job["done"],
+                        partial=partial, message=msg)
 
 
 if __name__ == "__main__":
