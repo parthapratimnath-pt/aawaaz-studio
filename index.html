@@ -86,6 +86,10 @@
   .foot{margin:12px 0 0;font-size:12px;color:var(--muted)}
 
   /* speed */
+  .speedrow{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px}
+  .spval b{display:block;font-size:30px;font-weight:700;line-height:1;color:var(--accent);letter-spacing:.5px}
+  .spval span{display:block;font-size:14px;font-weight:600;color:var(--text);margin-top:5px}
+  #spPlay{width:46px;height:46px;font-size:14px}
   input[type=range]{width:100%;height:32px;margin:0;background:transparent;-webkit-appearance:none;appearance:none}
   input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
   input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8px;
@@ -176,7 +180,11 @@
   </section>
 
   <section class="card">
-    <div class="label"><span id="hSpeed">रफ़्तार</span><span class="val" id="sval">1.00</span></div>
+    <div class="label"><span id="hSpeed">रफ़्तार</span></div>
+    <div class="speedrow">
+      <div class="spval"><b id="snum">1.00</b><span id="sword">सामान्य</span></div>
+      <button class="play" id="spPlay" aria-label="इस रफ़्तार से सुनो">▶</button>
+    </div>
     <input type="range" id="speed" min="0.80" max="1.20" step="0.05" value="1.00">
     <div class="ends"><span id="slow">धीमा</span><span id="fast">तेज़</span></div>
   </section>
@@ -223,6 +231,8 @@ var S = {
         quota:'आज बची आवाज़ें: {l} में से {n}', previewFail:'सैंपल नहीं चला: ',
         partial:'सिर्फ़ {d} में से {c} हिस्से बने: ', sampleOn:'सैंपल पहले से है।',
         voices:'{n} आवाज़ें', minute:'मिनट',
+        speedWords:['बहुत धीमा','धीमा','सामान्य','तेज़','बहुत तेज़'],
+        speedListen:'इस रफ़्तार से सुनो',
         qUsed:'आज इस्तेमाल: {u}/{l}', qLeft:'{r} बाकी',
         qCan:'{r} ऑडियो बन सकते हैं', qCanLong:'{r} ऑडियो बन सकते हैं, लंबी स्क्रिप्ट में एक से ज़्यादा लगती हैं',
         qFull:'आज की {l} आवाज़ें पूरी हो गईं', qReset:'कल 1:30 बजे के बाद फिर मिलेंगी',
@@ -245,6 +255,8 @@ var S = {
         quota:'Voices left today: {n} of {l}', previewFail:'Could not play: ',
         partial:'Only {d} of {c} parts were made: ', sampleOn:'The sample is already inside.',
         voices:'{n} voices', minute:'min',
+        speedWords:['Very slow','Slow','Normal','Fast','Very fast'],
+        speedListen:'Hear it at this speed',
         qUsed:'Used today: {u}/{l}', qLeft:'{r} left',
         qCan:'{r} audios can still be made', qCanLong:'{r} audios left; a long script uses more than one',
         qFull:'All {l} voices for today are used', qReset:'Back after 1:30 PM tomorrow',
@@ -269,6 +281,7 @@ function applyUi(){
   el('hScript').textContent = t('hScript');
   el('hResult').textContent = t('hResult');
   el('slow').textContent = t('slow');
+  paintSpeed();
   el('fast').textContent = t('fast');
   el('nVoice').textContent = t('nVoice');
   el('go').textContent = t('make');
@@ -334,7 +347,28 @@ el('prevBtn').onclick = function(){
   })
   .catch(function(){ el('prevOut').innerHTML = '<div class="prevnote">' + t('previewFail') + '</div>'; });
 };
-el('speed').oninput = function(){ state.speed = parseFloat(this.value); el('sval').textContent = this.value; };
+function speedWord(v){
+  var w = S[state.ui].speedWords;
+  if (v <= 0.87) return w[0];
+  if (v < 0.98) return w[1];
+  if (v <= 1.02) return w[2];
+  if (v < 1.13) return w[3];
+  return w[4];
+}
+function paintSpeed(){
+  el('snum').textContent = Number(state.speed).toFixed(2);
+  el('sword').textContent = speedWord(state.speed);
+  el('spPlay').setAttribute('aria-label', t('speedListen'));
+}
+el('speed').oninput = function(){ state.speed = parseFloat(this.value); paintSpeed(); };
+el('spPlay').onclick = function(){
+  if (playing) { playing.pause(); playing = null; }
+  playing = new Audio('static/samples/' + state.voice + '.mp3');
+  try { playing.playbackRate = Math.max(0.5, Math.min(2, state.speed)); } catch(e){}
+  playing.onerror = function(){ setStatus(t('previewFail') + state.voice, true); };
+  playing.play().then(function(){ setStatus(t('sampleOn')); })
+    .catch(function(){ setStatus(t('previewFail') + state.voice, true); });
+};
 el('t').oninput = paintChars;
 function paintChars(){
   var n = el('t').value.length;
