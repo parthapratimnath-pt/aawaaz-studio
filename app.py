@@ -159,9 +159,16 @@ def voice_rows():
 
 
 # ------------------------------------------------------------------- tones
+# Each tone is a real instruction to the voice, not only a label. The four
+# emotion tones below were added on his request: fear, a smile, anger and
+# storytelling. They apply to every voice, Hindi and Assamese alike.
 TONES = [
     ("saral", "सामान्य", ""),
     ("daravna", "डरावना", "spooky, hushed, slow, frightened, close to the microphone"),
+    ("dar", "डर", "fearful, trembling, hesitant, breath unsteady, almost whispering"),
+    ("muskan", "मुस्कान", "smiling, warm, friendly, cheerful, a smile in the voice"),
+    ("gussa", "गुस्सा", "angry, sharp, raised voice, tense and forceful"),
+    ("kahani", "कहानी", "storytelling, dramatic, expressive, measured pace, drawing the listener in"),
     ("gambhir", "गंभीर", "serious, steady, authoritative news anchor"),
     ("utsahi", "उत्साही", "energetic, lively, upbeat"),
     ("shant", "शांत", "calm, gentle, warm"),
@@ -169,23 +176,23 @@ TONES = [
 TONE_STYLE = {k: s for k, _, s in TONES}
 
 
-# --------------------------------------------------------------- respelling
-# Assamese is written with স and শ, but the voice reads স as "s" instead of the
-# "h" sound the words actually have. These are the corrections Partha approved
-# by ear for his Assamese narration. Applied to Assamese text only, before the
-# text is split and sent. Add new pairs here; order is handled for you
-# (longest whole word first).
-ASSAMESE_RESPELL_FIRST = [
-    # শিয়ঁৰি -> হিয়ঁৰি. Only the first letter changes, so it works whether the
-    # য is typed plain or with a nukta. Must run before শ -> স below.
-    (re.compile("\u09b6(?=\u09bf[\u09af\u09df])"), "\u09b9"),
-]
-ASSAMESE_RESPELL_LETTER = ("\u09b6", "\u09b8")  # every other শ -> স
-ASSAMESE_RESPELL_WORDS = [
-    ("সৰু", "হৰু"),
-    ("সকলো", "হকলো"),
+# ------------------------------------------------------- Assamese dictionary
+# স, শ and ষ are all "h" at the start of an Assamese word: সৰু is "horu", শুই
+# is "hui". The voice engine reads them as "s", so the text is rewritten on its
+# way to the API only. What he types, sees and copies is never touched.
+#
+# Two layers, in this order:
+#   1. ASSAMESE_WORDS - whole words he has corrected by ear. An entry here wins
+#      over the general rule, so a word that really does use its own স sound can
+#      simply be listed as ("word", "word") and left alone.
+#   2. The general rule - a word that starts with স, শ or ষ starts with হ.
+#      Words in ASSAMESE_KEEP are skipped by the rule.
+# After that, any শ left inside a word becomes স, which is how he approved it.
+ASSAMESE_WORDS = [
+    ("শিয়ঁৰি", "হিয়ঁৰি"),
     ("সঁচাকৈ", "হঁচাকৈ"),
     ("সঁচা", "হঁচা"),
+    ("সকলো", "হকলো"),
     ("সিহঁত", "হিহঁত"),
     ("সাহস", "হাহস"),
     ("সতেজ", "হতেজ"),
@@ -193,16 +200,22 @@ ASSAMESE_RESPELL_WORDS = [
     ("সিপাৰৰ", "হিপাৰৰ"),
     ("সিপাৰে", "হিপাৰে"),
     ("সজুলি", "হজুলি"),
+    ("সৰু", "হৰু"),
     ("সৰি", "হৰি"),
     ("সোমাই", "হোমাই"),
     ("সেমেকা", "হেমেকা"),
     ("সিজনৰ", "হিজনৰ"),
     ("সাৰ", "হাৰ"),
     ("সি", "হি"),
+    ("শুই", "হুই"),
+    ("ভৌতিক", "ভুতৰ"),
 ]
-# Words above that also take case endings (সিহঁতে, সিহঁতৰ, সিহঁতক): same
-# correction applied to the stem so the ending is not missed.
-ASSAMESE_RESPELL_STEMS = [("সিহঁত", "হিহঁত")]
+# Words that keep their own স/শ sound. The general rule leaves these alone.
+ASSAMESE_KEEP = {"ইতিহাসৰ"}
+ASSAMESE_INITIALS = "\u09b8\u09b6\u09b7"      # স শ ষ
+ASSAMESE_H = "\u09b9"                           # হ
+ASSAMESE_TAIL_SH = "\u09b6"                     # শ inside a word
+ASSAMESE_TAIL_S = "\u09b8"                      # স
 
 _AS_LETTER = "\u0980-\u09ff"
 _AS_WORD_RE = {}
@@ -215,18 +228,45 @@ def _as_word_pattern(word):
     return _AS_WORD_RE[word]
 
 
-def respell_assamese(text):
-    """Fix the স/শ letters the voice reads wrongly. Assamese mode only."""
+def _as_general_rule(word):
+    if word in ASSAMESE_KEEP or not word:
+        return word
+    if word[0] in ASSAMESE_INITIALS:
+        word = ASSAMESE_H + word[1:]
+    return word.replace(ASSAMESE_TAIL_SH, ASSAMESE_TAIL_S)
+
+
+def respell_assamese(text, report=False):
+    """Rewrite Assamese text for the voice engine. Returns the text, or
+    (text, changes) when report is true, where changes is a list of
+    {"from", "to", "count"} in the order they were applied."""
     if not text:
-        return text
-    for pattern, new in ASSAMESE_RESPELL_FIRST:
-        text = pattern.sub(new, text)
-    text = text.replace(ASSAMESE_RESPELL_LETTER[0], ASSAMESE_RESPELL_LETTER[1])
-    for old, new in ASSAMESE_RESPELL_STEMS:
-        text = text.replace(old, new)
-    for old, new in sorted(ASSAMESE_RESPELL_WORDS, key=lambda p: len(p[0]), reverse=True):
-        text = _as_word_pattern(old).sub(new, text)
-    return text
+        return (text, []) if report else text
+    changes = {}
+
+    def note(old, new):
+        if old == new:
+            return
+        row = changes.setdefault((old, new), {"from": old, "to": new, "count": 0})
+        row["count"] += 1
+
+    # 1. whole words he corrected by ear, longest first
+    for old, new in sorted(ASSAMESE_WORDS, key=lambda p: len(p[0]), reverse=True):
+        def sub(m, old=old, new=new):
+            note(old, new)
+            return new
+        text = _as_word_pattern(old).sub(sub, text)
+
+    # 2. the general rule, word by word
+    def whole(m):
+        word = m.group(0)
+        fixed = _as_general_rule(word)
+        note(word, fixed)
+        return fixed
+    text = re.sub("[" + _AS_LETTER + "]+", whole, text)
+
+    ordered = sorted(changes.values(), key=lambda r: -r["count"])
+    return (text, ordered) if report else text
 
 
 # ---------------------------------------------------------------- splitting
@@ -543,6 +583,21 @@ def index():
     if APP_TOKEN and request.args.get("k", "") != APP_TOKEN:
         return Response("404", status=404, mimetype="text/plain")
     return send_from_directory(".", "index.html")
+
+
+@app.route("/api/preview", methods=["POST"])
+def preview():
+    """What the Assamese dictionary would change in this script. No API call."""
+    data = request.get_json(silent=True) or {}
+    if APP_TOKEN and data.get("token", "") != APP_TOKEN:
+        return jsonify(ok=False, message="अनुमति नहीं", message_en="Not allowed"), 403
+    text = (data.get("text") or "").strip()
+    lang = "as" if data.get("lang") == "as" else "hi"
+    if lang != "as":
+        return jsonify(ok=True, changes=[], note="hi")
+    _, changes = respell_assamese(text, report=True)
+    return jsonify(ok=True, changes=changes, note="as",
+                   total=sum(c["count"] for c in changes))
 
 
 @app.route("/healthz")
