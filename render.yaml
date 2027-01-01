@@ -4,12 +4,16 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn -w 1 -k gthread --threads 4 -t 300 -b 0.0.0.0:$PORT app:app
+    startCommand: gunicorn -w 1 -k gthread --threads 4 -t 900 -b 0.0.0.0:$PORT app:app
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
       - key: MODEL
         value: gemini-3.8-flash-tts
+      - key: SAMPLE_MODEL
+        value: gemini-3.8-flash-lite-tts
+      - key: DAILY_LIMIT
+        value: "10"
       - key: APP_TOKEN
         generateValue: true
       - key: GEMINI_API_KEY
