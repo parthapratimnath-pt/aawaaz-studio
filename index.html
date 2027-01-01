@@ -20,12 +20,13 @@
   html,body{margin:0}
   body{background:var(--bg);color:var(--text);font-size:15px;line-height:1.5;
        font-family:system-ui,-apple-system,"Noto Sans Devanagari","Noto Sans Bengali",sans-serif;
-       padding:0 0 100px}
+       padding:0 0 92px}
   .wrap{max-width:560px;margin:0 auto;padding:0 14px}
 
   /* header */
   .hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:18px 0 16px}
   .brand h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.2px;color:var(--accent)}
+  @media (max-width:410px){ .brand h1{font-size:19px} .brand p{font-size:12px} .seg button{padding:6px 8px} }
   .brand p{margin:5px 0 0;font-size:13px;color:var(--muted)}
   .switches{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
   .seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:2px}
@@ -47,8 +48,12 @@
   .chip.on{background:var(--accent2);color:var(--on-accent);border-color:transparent}
 
   /* voice list */
-  #vlist{display:grid;grid-template-columns:1fr;gap:10px;max-height:368px;overflow-y:auto;
-         -webkit-overflow-scrolling:touch;padding-right:2px}
+  #vlist{display:grid;grid-template-columns:1fr;gap:10px;max-height:352px;overflow-y:auto;
+         -webkit-overflow-scrolling:touch;padding-right:2px;
+         scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+  #vlist::-webkit-scrollbar{width:6px}
+  #vlist::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+  #vlist::-webkit-scrollbar-track{background:transparent}
   @media (min-width:480px){ #vlist{grid-template-columns:1fr 1fr} }
   .v{display:flex;align-items:center;gap:12px;background:var(--inner);border:1px solid var(--line);
      border-radius:12px;padding:11px 12px}
@@ -88,7 +93,7 @@
 
   /* sticky action */
   .bar{position:fixed;left:0;right:0;bottom:0;z-index:9;padding:10px 14px calc(10px + env(safe-area-inset-bottom));
-       background:linear-gradient(to top,var(--bg) 72%,transparent)}
+       background:var(--bg);border-top:1px solid var(--line)}
   .bar .inner{max-width:560px;margin:0 auto}
   .go{width:100%;height:56px;border:0;border-radius:16px;background:var(--accent2);color:var(--on-accent);
       font-family:inherit;font-size:17px;font-weight:700;letter-spacing:.2px}
