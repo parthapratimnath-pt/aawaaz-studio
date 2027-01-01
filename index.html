@@ -297,7 +297,7 @@ function playSample(voice){
   playing = new Audio(src);
   playing.onerror = function(){ setStatus(t('previewFail') + voice, true); };
   playing.play().then(function(){ setStatus(t('sampleOn')); })
-    .catch(function(e){ setStatus(t('previewFail') + e.message, true); });
+    .catch(function(){ setStatus(t('previewFail') + voice, true); });
 }
 
 function refreshQuota(){
