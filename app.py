@@ -404,14 +404,14 @@ def voices():
 def sample():
     data = request.get_json(silent=True) or {}
     if APP_TOKEN and data.get("token", "") != APP_TOKEN:
-        return jsonify(ok=False, message="अनुमति नहीं"), 403
+        return jsonify(ok=False, message="अनुमति नहीं", message_en="Not allowed"), 403
     voice = data.get("voice") or "Puck"
     tone = data.get("tone") or "saral"
     lang = "as" if data.get("lang") == "as" else "hi"
     speed = data.get("speed") or 1.0
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key and not STUB:
-        return jsonify(ok=False, message="कुंजी सेट नहीं है"), 500
+        return jsonify(ok=False, message="कुंजी सेट नहीं है", message_en="The key is not set"), 500
 
     cache_key = f"{voice}|{tone}|{lang}|{speed}"
     hit = _sample_cache.get(cache_key)
@@ -467,7 +467,7 @@ def run_job(job_id, key, text, voice, style, speed, chunks):
 def generate():
     data = request.get_json(silent=True) or {}
     if APP_TOKEN and data.get("token", "") != APP_TOKEN:
-        return jsonify(ok=False, message="अनुमति नहीं"), 403
+        return jsonify(ok=False, message="अनुमति नहीं", message_en="Not allowed"), 403
 
     text = (data.get("text") or "").strip()
     voice = data.get("voice") or "Puck"
@@ -476,16 +476,16 @@ def generate():
     speed = data.get("speed") or 1.0
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key and not STUB:
-        return jsonify(ok=False, message="कुंजी सेट नहीं है"), 500
+        return jsonify(ok=False, message="कुंजी सेट नहीं है", message_en="The key is not set"), 500
     if not text:
-        return jsonify(ok=False, message="पहले स्क्रिप्ट चिपकाओ"), 400
+        return jsonify(ok=False, message="पहले स्क्रिप्ट चिपकाओ", message_en="Paste the script first"), 400
 
     if lang == "as":
         text = respell_assamese(text)
 
     chunks = split_text(text)
     if not chunks:
-        return jsonify(ok=False, message="पहले स्क्रिप्ट चिपकाओ"), 400
+        return jsonify(ok=False, message="पहले स्क्रिप्ट चिपकाओ", message_en="Paste the script first"), 400
 
     left = DAILY_LIMIT - used_today()
     if not STUB and len(chunks) > left:
@@ -494,6 +494,9 @@ def generate():
             message=(f"इस स्क्रिप्ट में {len(chunks)} हिस्से हैं, लेकिन आज "
                      f"{max(0, left)} ही बचे हैं। थोड़ी छोटी करके दो, या कल "
                      f"1:30 बजे के बाद डालो।"),
+            message_en=(f"This script needs {len(chunks)} parts but only "
+                        f"{max(0, left)} are left today. Make it shorter, or come "
+                        f"back after 1:30 PM."),
         ), 429
 
     job_id = uuid.uuid4().hex[:12]
