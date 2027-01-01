@@ -8,6 +8,7 @@ Gemini API key kept server-side. Runs on Render's free plan.
 app.py             Flask backend: voices, tones, speed, samples, chunked generation,
                    job queue, Assamese respelling, PCM -> MP3 (lameenc + ffmpeg atempo)
 static/index.html  the whole front end: Hindi/English switch, dim/light theme
+static/samples/    30 bundled five-second voice samples, one MP3 per voice
 requirements.txt   flask, gunicorn, lameenc, imageio-ffmpeg
 render.yaml        Render blueprint (free plan, python runtime)
 ```
@@ -17,8 +18,9 @@ render.yaml        Render blueprint (free plan, python runtime)
 - One API request per chunk. A chunk is about 3 minutes of speech; longer scripts are
   split, with a 21 second gap between requests to stay inside the free tier's 3 requests
   per minute.
-- Samples are generated only when a Listen button is tapped, cached afterwards, and use
-  the cheaper `gemini-3.8-flash-lite-tts` model so they do not eat the day's quota.
+- Samples ship with the app as files in `static/samples/`, taken from Google's own
+  Chirp 3: HD voice demo clips (the same voice set Gemini TTS uses), trimmed to five
+  seconds. The Listen button plays that file: no API call, no quota spent.
 - Generation uses `gemini-3.8-flash-tts`. The free tier allows 10 requests per model per
   day; when they are gone the app says so politely instead of failing.
 - Assamese scripts go through a respelling map (স/শ -> হ) in `app.py`, one place only.

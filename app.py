@@ -89,6 +89,41 @@ APPROVED = {"Zephyr": "অসমীয়া ভয়ৰ কাহিনী", "
 GENDER_HI = {"male": "पुरुष", "female": "महिला", "neutral": "न्यूट्रल"}
 PITCH_HI = {"low": "नीची आवाज़", "medium": "मध्यम", "high": "ऊँची आवाज़"}
 
+# One-line character of each voice, from Google's own voice list. Shown under the
+# name so the list reads as voice cards, not a spreadsheet. (Hindi, English)
+VOICE_DESC = {
+    "Zephyr": ("चमकदार", "Bright"),
+    "Puck": ("जोशीली", "Upbeat"),
+    "Charon": ("जानकारी भरी", "Informative"),
+    "Kore": ("दमदार", "Firm"),
+    "Fenrir": ("उत्तेजित", "Excitable"),
+    "Leda": ("जवान", "Youthful"),
+    "Orus": ("दमदार", "Firm"),
+    "Aoede": ("हल्की", "Breezy"),
+    "Callirrhoe": ("सहज", "Easy-going"),
+    "Autonoe": ("चमकदार", "Bright"),
+    "Enceladus": ("फुसफुसी", "Breathy"),
+    "Iapetus": ("साफ़", "Clear"),
+    "Umbriel": ("सहज", "Easy-going"),
+    "Algieba": ("मुलायम", "Smooth"),
+    "Despina": ("मुलायम", "Smooth"),
+    "Erinome": ("साफ़", "Clear"),
+    "Algenib": ("भारी, खुरदरी", "Gravelly"),
+    "Rasalgethi": ("जानकारी भरी", "Informative"),
+    "Laomedeia": ("जोशीली", "Upbeat"),
+    "Achernar": ("नरम", "Soft"),
+    "Alnilam": ("दमदार", "Firm"),
+    "Schedar": ("एक जैसी", "Even"),
+    "Gacrux": ("पकी उम्र की", "Mature"),
+    "Pulcherrima": ("सीधी", "Forward"),
+    "Achird": ("दोस्ताना", "Friendly"),
+    "Zubenelgenubi": ("बिना बनावट", "Casual"),
+    "Vindemiatrix": ("कोमल", "Gentle"),
+    "Sadachbia": ("ज़िंदादिल", "Lively"),
+    "Sadaltager": ("जानकार", "Knowledgeable"),
+    "Sulafat": ("गर्मजोश", "Warm"),
+}
+
 _voices_cache = {"at": 0.0, "data": None}
 
 
@@ -108,11 +143,13 @@ def voice_rows():
     rows = []
     for vid, label in STUDIO_VOICES:
         m = meta.get(vid.lower(), {})
-        bits = [GENDER_HI.get(m.get("gender"), ""), PITCH_HI.get(m.get("pitch"), "")]
+        hi_desc, en_desc = VOICE_DESC.get(vid, ("", ""))
+        gender = GENDER_HI.get(m.get("gender"), "")
         rows.append({
             "id": vid,
             "label": label,
-            "hint": " · ".join([b for b in bits if b]),
+            "hint": " · ".join([b for b in (hi_desc, gender) if b]),
+            "hint_en": " · ".join([b for b in (en_desc, {"male": "male", "female": "female"}.get(m.get("gender"), "")) if b]),
             "approved": APPROVED.get(vid, ""),
         })
     _voices_cache["data"] = rows
@@ -129,11 +166,6 @@ TONES = [
     ("shant", "शांत", "calm, gentle, warm"),
 ]
 TONE_STYLE = {k: s for k, _, s in TONES}
-
-SAMPLE_TEXT = {
-    "hi": "यह कमरा नंबर सत्रह था, और बाहर बारिश हो रही थी।",
-    "as": "এই কোঠাটো নম্বৰ সোতৰ আছিল, আৰু বাহিৰত বৰষুণ দি আছিল।",
-}
 
 
 # --------------------------------------------------------------- respelling
@@ -400,37 +432,6 @@ def voices():
     )
 
 
-@app.route("/api/sample", methods=["POST"])
-def sample():
-    data = request.get_json(silent=True) or {}
-    if APP_TOKEN and data.get("token", "") != APP_TOKEN:
-        return jsonify(ok=False, message="अनुमति नहीं", message_en="Not allowed"), 403
-    voice = data.get("voice") or "Puck"
-    tone = data.get("tone") or "saral"
-    lang = "as" if data.get("lang") == "as" else "hi"
-    speed = data.get("speed") or 1.0
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not key and not STUB:
-        return jsonify(ok=False, message="कुंजी सेट नहीं है", message_en="The key is not set"), 500
-
-    cache_key = f"{voice}|{tone}|{lang}|{speed}"
-    hit = _sample_cache.get(cache_key)
-    if hit:
-        return mp3_response(hit, seconds=len(hit) / 12000, chunks=1,
-                            model=SAMPLE_MODEL, message="सुनाया")
-
-    text = SAMPLE_TEXT[lang]
-    res = call_gemini(key, SAMPLE_MODEL, voice, text, TONE_STYLE.get(tone, ""))
-    if not res["ok"]:
-        return jsonify(ok=False, message=res["message"], quota=bool(res.get("quota"))), 502
-    bump(1)
-    mp3 = change_speed(pcm_to_mp3(res["pcm"]), speed)
-    _sample_cache[cache_key] = mp3
-    return mp3_response(mp3, seconds=len(res["pcm"]) / 48000, chunks=1,
-                        model=SAMPLE_MODEL, message="सुनाया")
-
-
-_sample_cache = {}
 
 
 _jobs = {}
